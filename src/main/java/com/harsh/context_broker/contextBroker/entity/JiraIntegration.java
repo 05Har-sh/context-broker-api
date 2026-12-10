@@ -23,7 +23,7 @@ public class JiraIntegration {
     @Column(name = "tenant_id", nullable = false)
     private String tenantId;
 
-    @Column(name = "jira_webhook_id", nullable = false, unique = true)
+    @Column(name = "jira_webhook_id", unique = true)
     private String jiraWebhookId;
 
     @Column(name = "webhook_secret")
@@ -47,6 +47,9 @@ public class JiraIntegration {
 
     @Column(name = "refresh_token_encrypted")
     private String refreshTokenEncrypted;
+
+    @Column(name = "jql_filter")
+    private String jqlFilter;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "connection_status", nullable = false)
@@ -146,6 +149,14 @@ public class JiraIntegration {
 
     public void setRefreshTokenEncrypted(String refreshTokenEncrypted) {
         this.refreshTokenEncrypted = refreshTokenEncrypted;
+    }
+
+    public String getJqlFilter() {
+        return jqlFilter;
+    }
+
+    public void setJqlFilter(String jqlFilter) {
+        this.jqlFilter = jqlFilter;
     }
 
     public JiraConnectionStatus getConnectionStatus() {

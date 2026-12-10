@@ -4,8 +4,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.harsh.context_broker.contextBroker.config.jiraoauth.JiraOAuthProperties;
 import com.harsh.context_broker.contextBroker.dto.oauth.jira.AtlassianAccessibleResourceResponse;
 import com.harsh.context_broker.contextBroker.dto.oauth.jira.AtlassianOAuthTokenResponse;
+import com.harsh.context_broker.contextBroker.dto.oauth.jira.JiraProjectSearchResponse;
 import com.harsh.context_broker.contextBroker.dto.oauth.jira.JiraWebhookRegistrationRequest;
 import com.harsh.context_broker.contextBroker.dto.oauth.jira.JiraWebhookRegistrationResponse;
+import com.harsh.context_broker.contextBroker.exception.JiraJqlValidationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -17,6 +19,8 @@ import org.springframework.web.client.RestClient;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -147,13 +151,13 @@ public class AtlassianOAuthClient {
                 request.url(),
                 request.webhooks() != null ? request.webhooks().size() : 0);
         try {
-            log.info("Jira webhook request body: {}",
-                    objectMapper.writeValueAsString(request));
+            String requestJson = objectMapper.writeValueAsString(request);
+            log.info("Jira webhook request body: {}", requestJson);
             String rawResponseBody = apiRestClient.post()
                     .uri("/ex/jira/{cloudId}/rest/api/3/webhook", cloudId)
                     .header("Authorization", "Bearer " + accessToken)
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(request)
+                    .body(requestJson)
                     .exchange((requestSpec, response) -> {
                         String body = readResponseBody(response);
                         if (response.getStatusCode().is2xxSuccessful()) {
@@ -200,6 +204,67 @@ public class AtlassianOAuthClient {
         }
     }
 
+    public List<JiraProjectSearchResponse.JiraProjectSummary> getProjects(String cloudId, String accessToken) {
+        if (cloudId == null || cloudId.isBlank()) {
+            throw new IllegalArgumentException("Cloud ID is missing");
+        }
+        if (accessToken == null || accessToken.isBlank()) {
+            throw new IllegalArgumentException("Access token is missing");
+        }
+
+        JiraProjectSearchResponse response = apiRestClient.get()
+                .uri("/ex/jira/{cloudId}/rest/api/3/project/search?maxResults=100", cloudId)
+                .header("Authorization", "Bearer " + accessToken)
+                .header("Accept", MediaType.APPLICATION_JSON_VALUE)
+                .retrieve()
+                .body(JiraProjectSearchResponse.class);
+
+        if (response == null || response.values() == null) {
+            return List.of();
+        }
+        return response.values();
+    }
+
+    public void validateJql(String cloudId, String accessToken, String jqlFilter) {
+        if (cloudId == null || cloudId.isBlank()) {
+            throw new IllegalArgumentException("Cloud ID is missing");
+        }
+        if (accessToken == null || accessToken.isBlank()) {
+            throw new IllegalArgumentException("Access token is missing");
+        }
+        if (jqlFilter == null || jqlFilter.isBlank()) {
+            throw new JiraJqlValidationException("JQL filter cannot be blank");
+        }
+
+        Map<String, Object> request = Map.of(
+                "jql", jqlFilter,
+                "maxResults", 1,
+                "fields", List.of("id")
+        );
+
+        apiRestClient.post()
+                .uri("/ex/jira/{cloudId}/rest/api/3/search?validateQuery=strict", cloudId)
+                .header("Authorization", "Bearer " + accessToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(request)
+                .exchange((requestSpec, response) -> {
+                    String body = readResponseBody(response);
+                    if (response.getStatusCode().is2xxSuccessful()) {
+                        return null;
+                    }
+
+                    if (response.getStatusCode().value() == 400) {
+                        throw new JiraJqlValidationException(extractJqlValidationError(body));
+                    }
+
+                    if (response.getStatusCode().value() == 401 || response.getStatusCode().value() == 403) {
+                        throw new IllegalStateException("Jira authorization no longer grants access to validate this query");
+                    }
+
+                    throw new IllegalStateException("Jira rejected query validation request with HTTP " + response.getStatusCode().value());
+                });
+    }
+
     public void deleteWebhook(String cloudId, String webhookId, String accessToken) {
         if (cloudId == null || cloudId.isBlank()) {
             throw new IllegalArgumentException("Cloud ID is missing for Jira webhook cleanup");
@@ -227,6 +292,42 @@ public class AtlassianOAuthClient {
         } catch (IOException e) {
             log.warn("Unable to read Jira webhook registration response body", e);
             return "";
+        }
+    }
+
+    private String extractJqlValidationError(String rawBody) {
+        if (rawBody == null || rawBody.isBlank()) {
+            return "JQL filter is invalid";
+        }
+        try {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> json = objectMapper.readValue(rawBody, LinkedHashMap.class);
+            List<String> errorMessages = new ArrayList<>();
+
+            Object topLevelErrors = json.get("errorMessages");
+            if (topLevelErrors instanceof List<?> list) {
+                for (Object item : list) {
+                    if (item instanceof String text && !text.isBlank()) {
+                        errorMessages.add(text);
+                    }
+                }
+            }
+
+            Object keyedErrors = json.get("errors");
+            if (keyedErrors instanceof Map<?, ?> map) {
+                for (Object value : map.values()) {
+                    if (value instanceof String text && !text.isBlank()) {
+                        errorMessages.add(text);
+                    }
+                }
+            }
+
+            if (errorMessages.isEmpty()) {
+                return "JQL filter is invalid";
+            }
+            return String.join("; ", errorMessages);
+        } catch (Exception ignored) {
+            return "JQL filter is invalid";
         }
     }
 }

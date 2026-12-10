@@ -1,6 +1,7 @@
 package com.harsh.context_broker.contextBroker.controller.oauth;
 
 import com.harsh.context_broker.contextBroker.frontend.AppProperties;
+import com.harsh.context_broker.contextBroker.model.JiraConnectionStatus;
 import com.harsh.context_broker.contextBroker.service.oauth.JiraOAuthService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -53,8 +54,14 @@ public class JiraOAuthController {
         }
 
         try {
-            jiraOAuthService.handleCallback(code, state);
+            JiraConnectionStatus status = jiraOAuthService.handleCallback(code, state).getConnectionStatus();
             log.info("Jira OAuth callback completed successfully.");
+            if (status == JiraConnectionStatus.CONFIGURATION_REQUIRED) {
+                return redirectToFrontend("configuration_required");
+            }
+            if (status == JiraConnectionStatus.WEBHOOK_SETUP_FAILED || status == JiraConnectionStatus.WEBHOOK_SETUP_PENDING) {
+                return redirectToFrontend("webhook_setup_pending");
+            }
             return redirectToFrontend("connected");
         } catch (Exception e) {
             log.error("Jira OAuth callback failed during Jira connect flow: codePresent={}, statePresent={}, error={}",
@@ -83,4 +90,3 @@ public class JiraOAuthController {
         return ResponseEntity.status(HttpStatus.FOUND).location(location).build();
     }
 }
-

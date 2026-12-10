@@ -4,8 +4,7 @@ import com.harsh.context_broker.contextBroker.client.AtlassianOAuthClient;
 import com.harsh.context_broker.contextBroker.config.jiraoauth.JiraOAuthProperties;
 import com.harsh.context_broker.contextBroker.dto.oauth.jira.AtlassianAccessibleResourceResponse;
 import com.harsh.context_broker.contextBroker.dto.oauth.jira.AtlassianOAuthTokenResponse;
-import com.harsh.context_broker.contextBroker.dto.oauth.jira.JiraWebhookRegistrationRequest;
-import com.harsh.context_broker.contextBroker.dto.oauth.jira.JiraWebhookRegistrationResponse;
+import com.harsh.context_broker.contextBroker.entity.JiraIntegration;
 import com.harsh.context_broker.contextBroker.oauth.OAuthStateData;
 import com.harsh.context_broker.contextBroker.oauth.jirastate.JiraOAuthStateService;
 import com.harsh.context_broker.contextBroker.service.JiraIntegrationService;
@@ -89,29 +88,6 @@ public class JiraOAuthService {
         log.info("Accessible Jira resources response received: count={}", resources == null ? 0 : resources.size());
         return resources;
     }
-    public JiraWebhookRegistrationResponse registerWebhooks(
-            String cloudId,
-            String accessToken,
-            JiraWebhookRegistrationRequest request
-    ) {
-        if (cloudId == null || cloudId.isBlank()) {
-            throw new IllegalArgumentException("Jira cloud ID is missing");
-        }
-
-        if (accessToken == null || accessToken.isBlank()) {
-            throw new IllegalArgumentException("Jira access token is missing");
-        }
-
-        log.info("Registering Jira webhook for cloudId={}, webhookTarget={}, eventCount={}",
-                cloudId,
-                request != null ? request.url() : "unknown",
-                request != null && request.webhooks() != null ? request.webhooks().size() : 0);
-        return oauthClient.registerWebhooks(
-                cloudId,
-                accessToken,
-                request
-        );
-    }
     public AtlassianAccessibleResourceResponse selectResource(List<AtlassianAccessibleResourceResponse> resources) {
         if (resources == null || resources.isEmpty()) {
             throw new IllegalStateException(
@@ -127,7 +103,7 @@ public class JiraOAuthService {
 
         return resources.get(0);
     }
-    public void handleCallback(String code, String state) {
+    public JiraIntegration handleCallback(String code, String state) {
 
         if (code == null || code.isBlank()) {
             throw new IllegalArgumentException(
@@ -174,82 +150,31 @@ public class JiraOAuthService {
                     resources.get(0);
             log.info("Selected Jira site for OAuth: cloudId={}, name={}, url={}", resource.id(), resource.name(), resource.url());
 
-            if (properties.getWebhookUrl() == null || properties.getWebhookUrl().isBlank()) {
-                throw new IllegalStateException("Jira webhook URL is missing");
-            }
-            String webhookJql = properties.getWebhookJql();
-            if (webhookJql == null || webhookJql.isBlank()) {
-                throw new IllegalStateException("Jira webhook JQL is required for a valid registration");
-            }
-
-            JiraWebhookRegistrationRequest webhookRequest =
-                    new JiraWebhookRegistrationRequest(
-                            properties.getWebhookUrl(),
-                            List.of(
-                                    new JiraWebhookRegistrationRequest.WebhookDetails(
-                                            webhookJql,
-                                            List.of(
-                                                    "jira:issue_created",
-                                                    "jira:issue_updated",
-                                                    "jira:issue_deleted"
-                                            )
-                                    )
-                            )
-                    );
-
-            JiraWebhookRegistrationResponse webhookResponse =
-                    registerWebhooks(
-                            resource.id(),
-                            token.accessToken(),
-                            webhookRequest
-                    );
-
-            Long webhookId = null;
-            String webhookErrorMessage = null;
-            if (webhookResponse == null || webhookResponse.webhookRegistrationResult() == null
-                    || webhookResponse.webhookRegistrationResult().isEmpty()) {
-                log.error("Jira OAuth callback failed: webhook registration response was empty for cloudId={}, webhookTarget={}",
-                        resource.id(),
-                        properties.getWebhookUrl());
-                throw new IllegalStateException("Jira webhook registration failed: response was empty");
-            }
-
-            for (JiraWebhookRegistrationResponse.WebhookResult registrationResult : webhookResponse.webhookRegistrationResult()) {
-                if (registrationResult.createdWebhookId() != null) {
-                    webhookId = registrationResult.createdWebhookId();
-                    break;
-                }
-                if (registrationResult.errors() != null && !registrationResult.errors().isEmpty()) {
-                    webhookErrorMessage = String.join("; ", registrationResult.errors());
-                    log.error("Jira webhook registration returned per-webhook errors for cloudId={}, errors={}",
-                            resource.id(),
-                            registrationResult.errors());
-                }
-            }
-
-            if (webhookId == null) {
-                log.error("Jira OAuth callback failed: webhook registration returned no createdWebhookId for cloudId={}, webhookTarget={}, errors={}",
-                        resource.id(),
-                        properties.getWebhookUrl(),
-                        webhookErrorMessage);
-                throw new IllegalStateException(
-                        webhookErrorMessage == null
-                                ? "Jira webhook registration failed"
-                                : "Jira webhook registration failed: " + webhookErrorMessage
-                );
-            }
-
-            log.info("Jira webhook registration succeeded: cloudId={}, createdWebhookId={}", resource.id(), webhookId);
-
-            jiraIntegrationService.createFromOAuth(
+            JiraIntegration integration = jiraIntegrationService.createFromOAuth(
                     resource.id(),
                     resource.url(),
                     resource.name(),
                     token.accessToken(),
-                    token.refreshToken(),
-                    webhookId.toString()
+                    token.refreshToken()
             );
-            log.info("Jira integration created successfully for tenantId={}, cloudId={}", stateData.tenantId(), resource.id());
+            log.info("Jira integration authorized successfully for tenantId={}, cloudId={}, connectionStatus={}",
+                    stateData.tenantId(),
+                    resource.id(),
+                    integration.getConnectionStatus());
+
+            if (integration.getJqlFilter() != null
+                    && !integration.getJqlFilter().isBlank()
+                    && (integration.getJiraWebhookId() == null || integration.getJiraWebhookId().isBlank())) {
+                try {
+                    jiraIntegrationService.retryWebhookRegistration(integration.getId());
+                } catch (Exception e) {
+                    log.warn("Jira OAuth completed but webhook setup is pending/failed for tenantId={}, cloudId={}: {}",
+                            stateData.tenantId(),
+                            resource.id(),
+                            e.getMessage());
+                }
+            }
+            return integration;
 
         } finally {
             TenantContext.clear();
