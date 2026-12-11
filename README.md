@@ -36,8 +36,7 @@ Context Broker exists to centralize those streams into one API and one persisten
 ## 04. Architecture
 
 ![Backend Security Architecture](docs/images/backend-security-architecture.png)
-The diagram above provides an overview of the architecture. For a clearer view of the components and application flow, [view the full-resolution diagram on Google Drive](https://drive.google.com/file/d/1uYKo_vGVEs_7L1K7Zd8Z9MOChXtxPota/view?usp=sharing).
-
+The diagram above provides an overview of the architecture. for more detailed view of the components and application flow, [view the detailed diagram on Google Drive](https://drive.google.com/file/d/1inWPBT9nFQaNCGIIGYjRYMSoDC9A9BT7/view?usp=sharing).
 
 **Main components**
 
@@ -155,7 +154,6 @@ Flyway runs on startup.
 | `JIRA_OAUTH_REDIRECT_URI` | Optional (OAuth) | `http://localhost:8081/integrations/jira/oauth/callback` | Jira callback URL |
 | `JIRA_OAUTH_SCOPES` | Optional | `read:jira-work write:jira-work offline_access manage:jira-webhook` | Jira OAuth scopes |
 | `JIRA_WEBHOOK_URL` | Optional | `https://your-domain/incoming/jira` | Callback URL Jira calls |
-| `JIRA_WEBHOOK_JQL` | Optional | `project=OPS AND statusCategory!=Done` | Jira webhook filter |
 | `FRONTEND_URL` | No | `http://localhost:3000` | OAuth callback redirect base |
 | `FLYWAY_ENABLED` | No | `true` | Toggle Flyway |
 | `FLYWAY_BASELINE_ON_MIGRATE` | No | `true` | Baseline handling |
@@ -210,6 +208,9 @@ The diagram above provides an overview of the Incident processing flow. For a cl
 - `POST /integrations/jira` (ADMIN, manual setup)
 - `GET /integrations/jira/status`
 - `DELETE /integrations/jira/{integrationId}`
+- `GET /integrations/jira/{integrationId}/configuration`
+- `PUT /integrations/jira/{integrationId}/configuration`
+- `GET /integrations/jira/{integrationId}/projects`
 - `GET /integrations` (cross-integration summary)
 - `GET /integrations/slack/oauth/authorize`, `GET /integrations/slack/oauth/callback`
 - `GET /integrations/jira/oauth/authorize`, `GET /integrations/jira/oauth/callback`

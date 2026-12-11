@@ -1,6 +1,7 @@
 package com.harsh.context_broker.contextBroker.security.webhook.jira;
 
 import com.harsh.context_broker.contextBroker.entity.JiraIntegration;
+import com.harsh.context_broker.contextBroker.model.JiraConnectionStatus;
 import com.harsh.context_broker.contextBroker.model.JiraIntegrationType;
 import com.harsh.context_broker.contextBroker.repository.JiraIntegrationRepository;
 import com.harsh.context_broker.contextBroker.security.credential.CredentialEncryptionService;
@@ -70,8 +71,13 @@ public class jiraWebhookFilter extends OncePerRequestFilter {
             response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Unknown Jira webhook");
             return;
         }
-        if (integration.getConnectionStatus() != null && integration.getConnectionStatus() != com.harsh.context_broker.contextBroker.model.JiraConnectionStatus.CONNECTED) {
+        if (integration.getConnectionStatus() != null && integration.getConnectionStatus() != JiraConnectionStatus.CONNECTED) {
             response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Disconnected Jira webhook");
+            return;
+        }
+        if (integration.getIntegrationType() == JiraIntegrationType.OAUTH
+                && (integration.getJqlFilter() == null || integration.getJqlFilter().isBlank())) {
+            response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Unconfigured Jira webhook");
             return;
         }
 

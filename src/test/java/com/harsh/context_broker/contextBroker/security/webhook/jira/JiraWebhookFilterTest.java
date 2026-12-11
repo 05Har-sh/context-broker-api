@@ -1,6 +1,7 @@
 package com.harsh.context_broker.contextBroker.security.webhook.jira;
 
 import com.harsh.context_broker.contextBroker.entity.JiraIntegration;
+import com.harsh.context_broker.contextBroker.model.JiraConnectionStatus;
 import com.harsh.context_broker.contextBroker.model.JiraIntegrationType;
 import com.harsh.context_broker.contextBroker.repository.JiraIntegrationRepository;
 import com.harsh.context_broker.contextBroker.security.credential.CredentialEncryptionService;
@@ -222,6 +223,8 @@ class JiraWebhookFilterTest {
         integration.setTenantId("tenant-42");
         integration.setJiraWebhookId("hook-123");
         integration.setIntegrationType(JiraIntegrationType.OAUTH);
+        integration.setConnectionStatus(JiraConnectionStatus.CONNECTED);
+        integration.setJqlFilter("project = CAUS");
 
         when(integrationRepository.findByJiraWebhookId("hook-123")).thenReturn(Optional.of(integration));
         when(rateLimiter.isAllowed("rate_limit:jira:integration:42")).thenReturn(true);
@@ -247,6 +250,8 @@ class JiraWebhookFilterTest {
         integration.setTenantId("tenant-42");
         integration.setJiraWebhookId("hook-123");
         integration.setIntegrationType(JiraIntegrationType.OAUTH);
+        integration.setConnectionStatus(JiraConnectionStatus.CONNECTED);
+        integration.setJqlFilter("project = CAUS");
 
         when(integrationRepository.findByJiraWebhookId("hook-123")).thenReturn(Optional.of(integration));
         when(rateLimiter.isAllowed("rate_limit:jira:integration:42")).thenReturn(true);
@@ -262,6 +267,31 @@ class JiraWebhookFilterTest {
 
         assertThat(response.getStatus()).isEqualTo(HttpServletResponse.SC_UNAUTHORIZED);
         assertThat(response.getErrorMessage()).isEqualTo("Invalid Jira webhook authentication");
+        verify(chain, never()).doFilter(any(), any());
+    }
+
+    @Test
+    void shouldRejectOauthWebhookWhenIntegrationIsUnconfigured() throws Exception {
+        JiraIntegration integration = new JiraIntegration();
+        integration.setId(42L);
+        integration.setTenantId("tenant-42");
+        integration.setJiraWebhookId("hook-123");
+        integration.setIntegrationType(JiraIntegrationType.OAUTH);
+        integration.setConnectionStatus(JiraConnectionStatus.CONNECTED);
+        integration.setJqlFilter(" ");
+
+        when(integrationRepository.findByJiraWebhookId("hook-123")).thenReturn(Optional.of(integration));
+
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", jiraWebhookFilter.JIRA_PATH);
+        request.addHeader("X-Atlassian-Webhook-Identifier", "hook-123");
+        request.addHeader("Authorization", "******");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        FilterChain chain = mock(FilterChain.class);
+
+        filter.doFilterInternal(request, response, chain);
+
+        assertThat(response.getStatus()).isEqualTo(HttpServletResponse.SC_UNAUTHORIZED);
+        assertThat(response.getErrorMessage()).isEqualTo("Unconfigured Jira webhook");
         verify(chain, never()).doFilter(any(), any());
     }
 
